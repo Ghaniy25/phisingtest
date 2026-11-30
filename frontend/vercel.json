@@ -4,7 +4,7 @@
   "rewrites": [
     {
       "source": "/api/v1/:path*",
-      "destination": "https://crawford-pro-assigned-tool.trycloudflare.com/api/v1/:path*"
+      "destination": "https://cope-bent-enclosed-isle.trycloudflare.com/api/v1/:path*"
     },
     {
       "source": "/docs",
