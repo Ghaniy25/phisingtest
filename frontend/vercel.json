@@ -4,7 +4,7 @@
   "rewrites": [
     {
       "source": "/api/v1/:path*",
-      "destination": "https://cope-bent-enclosed-isle.trycloudflare.com/api/v1/:path*"
+      "destination": "https://picture-excerpt-hebrew-love.trycloudflare.com/api/v1/:path*"
     },
     {
       "source": "/docs",
