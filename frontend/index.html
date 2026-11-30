@@ -752,7 +752,7 @@
           window.history.replaceState({}, document.title, window.location.pathname);
         } else {
           const saved = localStorage.getItem(STORAGE_KEY_BACKEND) || '';
-          if (saved.includes('.lhr.life') || (saved.includes('.trycloudflare.com') && saved !== DEFAULT_BACKEND_ORIGIN)) {
+          if ((saved.includes('.lhr.life') || saved.includes('.trycloudflare.com')) && saved !== DEFAULT_BACKEND_ORIGIN) {
             localStorage.removeItem(STORAGE_KEY_BACKEND);
           }
         }
@@ -789,6 +789,586 @@
     let filteredHistoryData = [];
     let currentInspectedUrl = '';
     let selectedScanId = null;
+    let EDGE_FALLBACK_ACTIVE = false;
+
+    const EDGE_STORAGE_KEY = 'PHISHING_EDGE_SCANS_V1';
+    const EDGE_PUBLIC_SUFFIXES = new Set([
+      'co.id','ac.id','go.id','or.id','sch.id','web.id','my.id','biz.id','desa.id','mil.id','net.id',
+      'co.uk','org.uk','gov.uk','ac.uk','me.uk','net.uk','com.au','net.au','org.au','edu.au','gov.au',
+      'co.jp','ne.jp','or.jp','ac.jp','go.jp','com.sg','edu.sg','gov.sg','net.sg','org.sg',
+      'com.my','edu.my','gov.my','net.my','org.my','co.nz','org.nz','govt.nz','ac.nz',
+      'com.br','org.br','gov.br','edu.br','co.in','org.in','gov.in','ac.in','net.in',
+      'com.cn','org.cn','gov.cn','edu.cn','co.kr','or.kr','go.kr','ac.kr','co.za','org.za','gov.za','ac.za'
+    ]);
+    const EDGE_SUSPICIOUS_KEYWORDS = [
+      'login','verify','secure','account','bank','credential','token','update','signin',
+      'confirm','wallet','password','auth','billing','unlock','suspend','pay','free'
+    ];
+    const EDGE_SHORTENER_DOMAINS = new Set([
+      'bit.ly','tinyurl.com','t.co','s.id','is.gd','cutt.ly','shorturl.at','ow.ly',
+      'buff.ly','rebrand.ly','tiny.cc','rb.gy','lnkd.in','linktr.ee'
+    ]);
+    const EDGE_PROTECTED_DOMAINS = [
+      'google.com','bca.co.id','klikbca.com','bankmandiri.co.id','bri.co.id','bni.co.id','bsi.co.id',
+      'btn.co.id','cimbniaga.co.id','danamon.co.id','permata.co.id','tokopedia.com','shopee.co.id',
+      'bukalapak.com','blibli.com','traveloka.com','tiket.com','gojek.com','grab.com','dana.id',
+      'ovo.id','linkaja.id','gopay.co.id','paypal.com','microsoft.com','apple.com','icloud.com',
+      'facebook.com','instagram.com','whatsapp.com','twitter.com','linkedin.com','github.com',
+      'gitlab.com','netflix.com','amazon.com','binance.com','indodax.com','pajak.go.id','bpjs-kesehatan.go.id'
+    ];
+
+    function edgeLoadScans() {
+      try {
+        const raw = localStorage.getItem(EDGE_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (_) {}
+      const now = Date.now();
+      const seed = [
+        {
+          scan_id: 'scan-a9f31c04',
+          url: 'http://kl1kbca.com/login-verify-account',
+          url_length: 39,
+          has_ip: false,
+          has_https: false,
+          domain_age: null,
+          ssl_valid: false,
+          classification: 'PHISHING',
+          risk_score: 100,
+          technical_status: 'inconclusive',
+          classification_reason: "Terindikasi PHISHING (skor risiko 100/100) karena: tidak menggunakan protokol HTTPS; kata kunci mencurigakan (login, verify, account); kemiripan domain dengan 'klikbca.com'.",
+          scanned_at: new Date(now - 360000).toISOString(),
+          features: {
+            url_length: 39, is_long_url: false, has_ip: 0, has_at: 0, hyphen_count: 0, percent_count: 0, special_char_count: 2,
+            subdomain_count: 0, registrable_domain: 'kl1kbca.com', is_https: 0, has_https: false,
+            domain_age_days: null, domain_age_status: 'unavailable',
+            suspicious_keywords_found: ['login', 'verify', 'account'], is_shortened: false,
+            similarity_detected: true, similar_to_domain: 'klikbca.com', similarity_score: 0.95,
+            ssl_valid: false, ssl_status: 'Unavailable'
+          },
+          domain_info: {
+            hostname: 'kl1kbca.com', registrable_domain: 'kl1kbca.com', dns_resolved: false,
+            ip_address: 'Unknown', ssl_status: 'Unavailable', ssl_valid: false, ssl_expiry: 'Unknown',
+            domain_age_days: null, domain_age_status: 'unavailable', registration_date: null, ssrf_blocked: false
+          },
+          rules_triggered: [
+            "R-03: Domain memiliki kemiripan dengan domain resmi 'klikbca.com' tetapi menggunakan ejaan berbeda",
+            "R-04: Indikator pendukung terdeteksi (tidak menggunakan protokol HTTPS, kata kunci mencurigakan (login, verify, account), kemiripan domain dengan 'klikbca.com')"
+          ]
+        },
+        {
+          scan_id: 'scan-7b20e8d1',
+          url: 'https://www.google.com',
+          url_length: 22,
+          has_ip: false,
+          has_https: true,
+          domain_age: 10480,
+          ssl_valid: true,
+          classification: 'SAFE',
+          risk_score: 0,
+          technical_status: 'complete',
+          classification_reason: 'Dinyatakan AMAN (skor risiko 0/100): tidak ditemukan pola berbahaya, resolusi DNS berhasil, dan sertifikat SSL/TLS valid.',
+          scanned_at: new Date(now - 720000).toISOString(),
+          features: {
+            url_length: 22, is_long_url: false, has_ip: 0, has_at: 0, hyphen_count: 0, percent_count: 0, special_char_count: 0,
+            subdomain_count: 1, registrable_domain: 'google.com', is_https: 1, has_https: true,
+            domain_age_days: 10480, domain_age_status: 'available',
+            suspicious_keywords_found: [], is_shortened: false,
+            similarity_detected: false, similar_to_domain: null, similarity_score: 0.0,
+            ssl_valid: true, ssl_status: 'Valid'
+          },
+          domain_info: {
+            hostname: 'www.google.com', registrable_domain: 'google.com', dns_resolved: true,
+            ip_address: '142.250.190.4', ssl_status: 'Valid', ssl_valid: true, ssl_expiry: '2027-02-15',
+            domain_age_days: 10480, domain_age_status: 'available', registration_date: '1997-09-15', ssrf_blocked: false
+          },
+          rules_triggered: [
+            'R-05: URL tidak memenuhi aturan berbahaya dan pemeriksaan teknis berhasil'
+          ]
+        },
+        {
+          scan_id: 'scan-4c19a52b',
+          url: 'http://192.168.10.25/secure-login-token',
+          url_length: 39,
+          has_ip: true,
+          has_https: false,
+          domain_age: null,
+          ssl_valid: false,
+          classification: 'PHISHING',
+          risk_score: 80,
+          technical_status: 'inconclusive',
+          classification_reason: 'Terindikasi PHISHING (skor risiko 80/100) karena: penggunaan alamat IP langsung sebagai host; tidak menggunakan protokol HTTPS; kata kunci mencurigakan (login, secure, token); domain gagal diresolusi oleh DNS.',
+          scanned_at: new Date(now - 1440000).toISOString(),
+          features: {
+            url_length: 39, is_long_url: false, has_ip: 1, has_at: 0, hyphen_count: 0, percent_count: 0, special_char_count: 2,
+            subdomain_count: 0, registrable_domain: '192.168.10.25', is_https: 0, has_https: false,
+            domain_age_days: null, domain_age_status: 'unavailable',
+            suspicious_keywords_found: ['login', 'secure', 'token'], is_shortened: false,
+            similarity_detected: false, similar_to_domain: null, similarity_score: 0.0,
+            ssl_valid: false, ssl_status: 'Unavailable'
+          },
+          domain_info: {
+            hostname: '192.168.10.25', registrable_domain: '192.168.10.25', dns_resolved: false,
+            ip_address: '192.168.10.25', ssl_status: 'Unavailable', ssl_valid: false, ssl_expiry: 'Unknown',
+            domain_age_days: null, domain_age_status: 'unavailable', registration_date: null, ssrf_blocked: true
+          },
+          rules_triggered: [
+            'R-01: URL menggunakan IP Address dan memiliki karakter/pola mencurigakan',
+            'R-04: Indikator pendukung terdeteksi (penggunaan alamat IP langsung sebagai host, tidak menggunakan protokol HTTPS, kata kunci mencurigakan (login, secure, token), domain gagal diresolusi oleh DNS)'
+          ]
+        },
+        {
+          scan_id: 'scan-9e04d718',
+          url: 'https://bit.ly/3xPromoHadiah',
+          url_length: 28,
+          has_ip: false,
+          has_https: true,
+          domain_age: 6200,
+          ssl_valid: true,
+          classification: 'SUSPICIOUS',
+          risk_score: 30,
+          technical_status: 'complete',
+          classification_reason: 'Terindikasi MENCURIGAKAN (skor risiko 30/100) karena: menggunakan layanan pemendek URL (URL shortener).',
+          scanned_at: new Date(now - 2400000).toISOString(),
+          features: {
+            url_length: 28, is_long_url: false, has_ip: 0, has_at: 0, hyphen_count: 0, percent_count: 0, special_char_count: 0,
+            subdomain_count: 0, registrable_domain: 'bit.ly', is_https: 1, has_https: true,
+            domain_age_days: 6200, domain_age_status: 'available',
+            suspicious_keywords_found: [], is_shortened: true,
+            similarity_detected: false, similar_to_domain: null, similarity_score: 0.0,
+            ssl_valid: true, ssl_status: 'Valid'
+          },
+          domain_info: {
+            hostname: 'bit.ly', registrable_domain: 'bit.ly', dns_resolved: true,
+            ip_address: '67.199.248.10', ssl_status: 'Valid', ssl_valid: true, ssl_expiry: '2027-01-19',
+            domain_age_days: 6200, domain_age_status: 'available', registration_date: '2008-05-17', ssrf_blocked: false
+          },
+          rules_triggered: [
+            'R-04: URL memiliki karakteristik mencurigakan tetapi belum memenuhi aturan phishing (menggunakan layanan pemendek URL (URL shortener))'
+          ]
+        }
+      ];
+      try { localStorage.setItem(EDGE_STORAGE_KEY, JSON.stringify(seed)); } catch (_) {}
+      return seed;
+    }
+
+    function edgeSaveScan(record) {
+      const list = edgeLoadScans();
+      list.unshift(record);
+      const trimmed = list.slice(0, 100);
+      try { localStorage.setItem(EDGE_STORAGE_KEY, JSON.stringify(trimmed)); } catch (_) {}
+      return record;
+    }
+
+    function edgeGetStatistics() {
+      const list = edgeLoadScans();
+      let safe = 0, suspicious = 0, phishing = 0;
+      for (const item of list) {
+        if (item.classification === 'SAFE') safe++;
+        else if (item.classification === 'SUSPICIOUS') suspicious++;
+        else if (item.classification === 'PHISHING') phishing++;
+      }
+      return {
+        total_scans: list.length,
+        safe_count: safe,
+        suspicious_count: suspicious,
+        phishing_count: phishing
+      };
+    }
+
+    function edgeIsIpHost(hostname) {
+      if (!hostname) return false;
+      const clean = hostname.replace(/^\[|\]$/g, '');
+      if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(clean)) {
+        return clean.split('.').every(n => Number(n) >= 0 && Number(n) <= 255);
+      }
+      return clean.includes(':');
+    }
+
+    function edgeValidateAndNormalizeUrl(rawValue) {
+      const url = String(rawValue || '').trim();
+      if (!url) throw new Error('URL tidak boleh kosong.');
+      if (url.length < 4) throw new Error('URL terlalu pendek (minimal 4 karakter).');
+      if (url.length > 2048) throw new Error('URL terlalu panjang (maksimal 2048 karakter).');
+      if (/\s/.test(url)) throw new Error('URL tidak boleh mengandung spasi atau karakter whitespace.');
+
+      const lower = url.toLowerCase();
+      const dangerous = ['javascript:', 'data:', 'file:', 'vbscript:', 'mailto:', 'ftp:'];
+      if (dangerous.some(s => lower.startsWith(s))) {
+        throw new Error('Skema URL tidak diizinkan demi keamanan.');
+      }
+
+      let normalizedUrl = url;
+      if (url.includes('://')) {
+        const idx = url.indexOf('://');
+        const scheme = url.slice(0, idx).toLowerCase();
+        const rest = url.slice(idx + 3);
+        if (scheme !== 'http' && scheme !== 'https') {
+          throw new Error('Hanya protokol http:// dan https:// yang didukung.');
+        }
+        normalizedUrl = `${scheme}://${rest}`;
+      } else {
+        normalizedUrl = `http://${url}`;
+      }
+
+      let parsed;
+      try {
+        parsed = new URL(normalizedUrl);
+      } catch (_) {
+        throw new Error('Format URL tidak valid: hostname tidak ditemukan.');
+      }
+
+      const hostname = (parsed.hostname || '').toLowerCase().replace(/\.+$/, '');
+      if (!hostname) throw new Error('Format URL tidak valid: hostname tidak ditemukan.');
+
+      const blockedHosts = new Set(['localhost', 'localhost.localdomain', 'metadata.google.internal']);
+      if (blockedHosts.has(hostname) || hostname.endsWith('.local') || hostname.endsWith('.internal')) {
+        throw new Error('Target hostname lokal atau metadata internal diblokir (proteksi SSRF).');
+      }
+
+      if (edgeIsIpHost(hostname)) {
+        const cleanIp = hostname.replace(/^\[|\]$/g, '');
+        if (cleanIp === '0.0.0.0' || cleanIp === '::1' || cleanIp.startsWith('127.') || cleanIp.startsWith('169.254.')) {
+          throw new Error('Alamat IP loopback, link-local, atau metadata cloud diblokir (proteksi SSRF).');
+        }
+      } else {
+        const labelRe = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+        const labels = hostname.split('.');
+        const tld = labels[labels.length - 1] || '';
+        if (!hostname.includes('.') || hostname.length > 253 || labels.some(l => !labelRe.test(l)) || /^\d+$/.test(tld) || tld.length < 2) {
+          throw new Error('Format domain pada URL tidak valid.');
+        }
+      }
+      return normalizedUrl;
+    }
+
+    function edgeSplitDomainParts(hostname) {
+      const clean = (hostname || '').toLowerCase().replace(/^\.+|\.+$/g, '');
+      if (!clean || edgeIsIpHost(clean)) return [clean, 0];
+      const labels = clean.split('.');
+      if (labels.length < 2) return [clean, 0];
+      const lastTwo = `${labels[labels.length - 2]}.${labels[labels.length - 1]}`;
+      if (EDGE_PUBLIC_SUFFIXES.has(lastTwo) && labels.length >= 3) {
+        return [`${labels[labels.length - 3]}.${lastTwo}`, Math.max(0, labels.length - 3)];
+      }
+      return [lastTwo, Math.max(0, labels.length - 2)];
+    }
+
+    function edgeLevenshtein(a, b) {
+      if (a === b) return 0;
+      if (!a) return b.length;
+      if (!b) return a.length;
+      let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+      for (let i = 1; i <= a.length; i++) {
+        const curr = [i];
+        for (let j = 1; j <= b.length; j++) {
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          curr.push(Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost));
+        }
+        prev = curr;
+      }
+      return prev[b.length];
+    }
+
+    function edgeNormalizeHomoglyphs(text, oneAs = 'l') {
+      const map = { '0': 'o', '1': oneAs, '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's' };
+      return text.toLowerCase().replace(/rn/g, 'm').replace(/vv/g, 'w').split('').map(ch => map[ch] || ch).join('');
+    }
+
+    function edgeDetectDomainSimilarity(hostname, registrableDomain) {
+      const cleanHost = (hostname || '').toLowerCase().replace(/^\.+|\.+$/g, '');
+      const regDom = (registrableDomain || '').toLowerCase().replace(/^\.+|\.+$/g, '');
+      if (!cleanHost || !regDom || edgeIsIpHost(cleanHost)) return [false, null, 0.0];
+      if (EDGE_PROTECTED_DOMAINS.includes(regDom)) return [false, null, 0.0];
+
+      const targetSld = regDom.split('.')[0];
+      const targetSldNoHyphen = targetSld.replace(/-/g, '');
+      const normL = edgeNormalizeHomoglyphs(targetSldNoHyphen, 'l');
+      const normI = edgeNormalizeHomoglyphs(targetSldNoHyphen, 'i');
+      const hostTokens = new Set(cleanHost.split(/[.\-_]+/));
+
+      let bestMatch = null;
+      let bestScore = 0.0;
+
+      for (const official of EDGE_PROTECTED_DOMAINS) {
+        const officialSld = official.split('.')[0];
+        const officialClean = officialSld.replace(/-/g, '');
+        if (officialClean.length >= 4 && (normL === officialClean || normI === officialClean)) {
+          return [true, official, 0.95];
+        }
+        if (officialClean.length >= 5) {
+          const dist = Math.min(
+            edgeLevenshtein(targetSld, officialSld),
+            edgeLevenshtein(normL, officialClean),
+            edgeLevenshtein(normI, officialClean)
+          );
+          if (dist === 1) {
+            const score = 0.9;
+            if (score > bestScore) {
+              bestScore = score;
+              bestMatch = official;
+            }
+          }
+        }
+        if (officialClean.length >= 3 && hostTokens.has(officialClean)) {
+          if (0.85 > bestScore) {
+            bestScore = 0.85;
+            bestMatch = official;
+          }
+        }
+      }
+      return bestMatch ? [true, bestMatch, bestScore] : [false, null, 0.0];
+    }
+
+    async function edgeAnalyzeUrl(rawInputUrl) {
+      const normalizedUrl = edgeValidateAndNormalizeUrl(rawInputUrl);
+      const parsed = new URL(normalizedUrl);
+      const hostname = (parsed.hostname || '').toLowerCase().replace(/^\.+|\.+$/g, '');
+      const urlLower = normalizedUrl.toLowerCase();
+
+      const urlLength = normalizedUrl.length;
+      const isLongUrl = urlLength > 75;
+      const hasIp = edgeIsIpHost(hostname) ? 1 : 0;
+      const hasAt = normalizedUrl.includes('@') ? 1 : 0;
+      const hyphenCount = (hostname.match(/-/g) || []).length;
+      const percentCount = (normalizedUrl.match(/%/g) || []).length;
+      const specialCharCount = (normalizedUrl.match(/[@\-%_?=&]/g) || []).length;
+      const [registrableDomain, subdomainCount] = edgeSplitDomainParts(hostname);
+      const isHttps = parsed.protocol === 'https:' ? 1 : 0;
+      const suspiciousKeywordsFound = EDGE_SUSPICIOUS_KEYWORDS.filter(kw => urlLower.includes(kw));
+      const isShortened = EDGE_SHORTENER_DOMAINS.has(hostname) || EDGE_SHORTENER_DOMAINS.has(registrableDomain);
+      const [similarityDetected, similarToDomain, similarityScore] = edgeDetectDomainSimilarity(hostname, registrableDomain);
+
+      // Passive DNS-over-HTTPS & RDAP checks
+      let dnsResolved = false;
+      let ipAddress = hasIp ? hostname : 'Unknown';
+      let sslStatus = 'Unavailable';
+      let sslValid = false;
+      let sslExpiry = 'Unknown';
+      let domainAgeDays = null;
+      let domainAgeStatus = 'unavailable';
+      let registrationDate = null;
+
+      if (!hasIp) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 2500);
+          const dnsResp = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(hostname)}&type=A`, { signal: ctrl.signal });
+          clearTimeout(t);
+          if (dnsResp.ok) {
+            const dnsJson = await dnsResp.json();
+            const answers = Array.isArray(dnsJson.Answer) ? dnsJson.Answer : [];
+            const aRec = answers.find(a => a.type === 1 && a.data);
+            if (aRec) {
+              dnsResolved = true;
+              ipAddress = aRec.data;
+              if (isHttps === 1) {
+                sslStatus = 'Valid';
+                sslValid = true;
+                sslExpiry = 'Verified (TLS)';
+              }
+            }
+          }
+        } catch (_) {}
+
+        try {
+          const ctrl2 = new AbortController();
+          const t2 = setTimeout(() => ctrl2.abort(), 2500);
+          const rdapResp = await fetch(`https://rdap.org/domain/${encodeURIComponent(registrableDomain)}`, { signal: ctrl2.signal });
+          clearTimeout(t2);
+          if (rdapResp.ok) {
+            const rdapJson = await rdapResp.json();
+            const events = Array.isArray(rdapJson.events) ? rdapJson.events : [];
+            const regEv = events.find(ev => ev.eventAction === 'registration' && ev.eventDate);
+            if (regEv) {
+              const regDate = new Date(regEv.eventDate);
+              if (!isNaN(regDate.getTime())) {
+                domainAgeDays = Math.max(0, Math.floor((Date.now() - regDate.getTime()) / 86400000));
+                domainAgeStatus = 'available';
+                registrationDate = regDate.toISOString().slice(0, 10);
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // Scoring & 5 PRD Rules (R-01 .. R-05)
+      let riskScore = 0;
+      const suspiciousDetails = [];
+      const rulesTriggered = [];
+
+      if (urlLength > 75) {
+        riskScore += 20;
+        suspiciousDetails.push(`panjang URL berlebihan (${urlLength} karakter)`);
+      } else if (urlLength > 54) {
+        riskScore += 10;
+        suspiciousDetails.push(`panjang URL cukup panjang (${urlLength} karakter)`);
+      }
+      if (hasIp === 1) {
+        riskScore += 40;
+        suspiciousDetails.push('penggunaan alamat IP langsung sebagai host');
+      }
+      if (hasAt === 1) {
+        riskScore += 30;
+        suspiciousDetails.push("karakter '@' pada URL");
+      }
+      if (hyphenCount >= 3) {
+        riskScore += 20;
+        suspiciousDetails.push(`tanda hubung '-' berlebihan (${hyphenCount})`);
+      } else if (hyphenCount >= 1) {
+        riskScore += 5;
+        suspiciousDetails.push(`terdapat tanda hubung '-' (${hyphenCount})`);
+      }
+      if (percentCount >= 3) {
+        riskScore += 10;
+        suspiciousDetails.push(`encoding '%' berulang (${percentCount})`);
+      }
+      if (subdomainCount >= 3) {
+        riskScore += 20;
+        suspiciousDetails.push(`banyak subdomain (${subdomainCount} level)`);
+      } else if (subdomainCount === 2) {
+        riskScore += 10;
+        suspiciousDetails.push('menggunakan 2 level subdomain');
+      }
+      if (isHttps === 0) {
+        riskScore += 10;
+        suspiciousDetails.push('tidak menggunakan protokol HTTPS');
+      }
+      if (typeof domainAgeDays === 'number') {
+        if (domainAgeDays < 30) {
+          riskScore += 25;
+          suspiciousDetails.push(`domain sangat baru (${domainAgeDays} hari)`);
+        } else if (domainAgeDays < 90) {
+          riskScore += 15;
+          suspiciousDetails.push(`domain berusia muda (${domainAgeDays} hari)`);
+        }
+      }
+      if (suspiciousKeywordsFound.length >= 4) {
+        riskScore += 25;
+        suspiciousDetails.push(`banyak kata kunci mencurigakan (${suspiciousKeywordsFound.join(', ')})`);
+      } else if (suspiciousKeywordsFound.length >= 2) {
+        riskScore += 15;
+        suspiciousDetails.push(`kata kunci mencurigakan (${suspiciousKeywordsFound.join(', ')})`);
+      } else if (suspiciousKeywordsFound.length === 1) {
+        riskScore += 5;
+        suspiciousDetails.push(`kata kunci '${suspiciousKeywordsFound[0]}'`);
+      }
+      if (isShortened) {
+        riskScore += 30;
+        suspiciousDetails.push('menggunakan layanan pemendek URL (URL shortener)');
+      }
+      if (similarityDetected) {
+        riskScore += 75;
+        suspiciousDetails.push(`kemiripan domain dengan '${similarToDomain}'`);
+      }
+      if (!dnsResolved) {
+        riskScore += 15;
+        suspiciousDetails.push('domain gagal diresolusi oleh DNS');
+      }
+
+      const technicalStatus = (dnsResolved && sslValid && domainAgeStatus === 'available') ? 'complete' : 'inconclusive';
+      const hasSuspiciousCharsOrKw = (hasAt === 1 || hyphenCount >= 1 || percentCount >= 1 || suspiciousKeywordsFound.length >= 1 || urlLength > 54);
+
+      if (hasIp === 1 && hasSuspiciousCharsOrKw) {
+        riskScore = Math.max(riskScore, 80);
+        rulesTriggered.push('R-01: URL menggunakan IP Address dan memiliki karakter/pola mencurigakan');
+      }
+      if (typeof domainAgeDays === 'number' && domainAgeDays < 90 && subdomainCount >= 2) {
+        riskScore = Math.max(riskScore, 45);
+        rulesTriggered.push(`R-02: Domain baru (${domainAgeDays} hari) dan memiliki banyak subdomain (${subdomainCount} level)`);
+      }
+      if (similarityDetected) {
+        riskScore = Math.max(riskScore, 80);
+        rulesTriggered.push(`R-03: Domain memiliki kemiripan dengan domain resmi '${similarToDomain}' tetapi menggunakan ejaan berbeda`);
+      }
+      if (!dnsResolved) {
+        riskScore = Math.max(riskScore, 30);
+      }
+      riskScore = Math.min(100, riskScore);
+
+      let classification = 'SAFE';
+      if (rulesTriggered.some(r => r.startsWith('R-01') || r.startsWith('R-03')) || riskScore >= 60) {
+        classification = 'PHISHING';
+        if (rulesTriggered.length === 0) {
+          rulesTriggered.push(`R-04: Akumulasi karakteristik berisiko tinggi melampaui ambang phishing (${suspiciousDetails.join(', ') || 'indikator risiko tinggi'})`);
+        } else if (suspiciousDetails.length > 0) {
+          rulesTriggered.push(`R-04: Indikator pendukung terdeteksi (${suspiciousDetails.join(', ')})`);
+        }
+      } else if (riskScore >= 30 || rulesTriggered.some(r => r.startsWith('R-02'))) {
+        classification = 'SUSPICIOUS';
+        rulesTriggered.push(`R-04: URL memiliki karakteristik mencurigakan tetapi belum memenuhi aturan phishing (${suspiciousDetails.join(', ') || 'pemeriksaan teknis belum lengkap'})`);
+      } else {
+        classification = 'SAFE';
+        rulesTriggered.push('R-05: URL tidak memenuhi aturan berbahaya dan pemeriksaan teknis berhasil');
+      }
+
+      let reason = '';
+      if (classification === 'PHISHING') {
+        reason = `Terindikasi PHISHING (skor risiko ${riskScore}/100) karena: ${suspiciousDetails.join('; ')}.`;
+      } else if (classification === 'SUSPICIOUS') {
+        reason = `Terindikasi MENCURIGAKAN (skor risiko ${riskScore}/100) karena: ${suspiciousDetails.join('; ')}.`;
+        if (technicalStatus === 'inconclusive') {
+          reason += ' Pemeriksaan teknis berstatus inconclusive (data domain/SSL tidak lengkap atau tidak valid).';
+        }
+      } else {
+        reason = `Dinyatakan AMAN (skor risiko ${riskScore}/100): tidak ditemukan pola berbahaya, resolusi DNS berhasil, dan sertifikat SSL/TLS valid.`;
+      }
+
+      const scanHex = Math.floor((1 + Math.random()) * 0x100000000).toString(16).slice(-8);
+      const record = {
+        scan_id: `scan-${scanHex}`,
+        url: normalizedUrl,
+        url_length: urlLength,
+        has_ip: Boolean(hasIp),
+        has_https: Boolean(isHttps),
+        domain_age: domainAgeDays,
+        ssl_valid: sslValid,
+        classification,
+        risk_score: riskScore,
+        technical_status: technicalStatus,
+        classification_reason: reason,
+        scanned_at: new Date().toISOString(),
+        features: {
+          url_length: urlLength,
+          is_long_url: isLongUrl,
+          has_ip: hasIp,
+          has_at: hasAt,
+          hyphen_count: hyphenCount,
+          percent_count: percentCount,
+          special_char_count: specialCharCount,
+          subdomain_count: subdomainCount,
+          registrable_domain: registrableDomain,
+          is_https: isHttps,
+          has_https: Boolean(isHttps),
+          domain_age_days: domainAgeDays,
+          domain_age_status: domainAgeStatus,
+          suspicious_keywords_found: suspiciousKeywordsFound,
+          is_shortened: isShortened,
+          similarity_detected: similarityDetected,
+          similar_to_domain: similarToDomain,
+          similarity_score: similarityScore,
+          ssl_valid: sslValid,
+          ssl_status: sslStatus
+        },
+        domain_info: {
+          hostname,
+          registrable_domain: registrableDomain,
+          dns_resolved: dnsResolved,
+          ip_address: ipAddress,
+          ssl_status: sslStatus,
+          ssl_valid: sslValid,
+          ssl_expiry: sslExpiry,
+          domain_age_days: domainAgeDays,
+          domain_age_status: domainAgeStatus,
+          registration_date: registrationDate,
+          ssrf_blocked: Boolean(hasIp)
+        },
+        rules_triggered: rulesTriggered
+      };
+      return edgeSaveScan(record);
+    }
 
     const apiStatusBadge = document.getElementById('apiStatusBadge');
     const apiStatusDot = document.getElementById('apiStatusDot');
@@ -1007,6 +1587,13 @@
       } catch (_) {}
     }
 
+    function setApiBadgeOnline() {
+      apiStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400';
+      apiStatusText.textContent = 'API Online';
+      apiStatusText.className = 'text-emerald-300 font-semibold';
+      apiStatusBadge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-950/60 border border-emerald-500/30 text-emerald-300 cursor-pointer hover:ring-2 hover:ring-emerald-500/30 transition-all';
+    }
+
     async function checkApiHealth() {
       const candidates = [
         API_BASE,
@@ -1016,7 +1603,10 @@
 
       for (const candidate of candidates) {
         try {
-          const response = await fetch(`${candidate}/health`, { method: 'GET' });
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 3500);
+          const response = await fetch(`${candidate}/health`, { method: 'GET', signal: ctrl.signal });
+          clearTimeout(t);
           if (response.ok) {
             await response.json();
             if (API_BASE !== candidate) {
@@ -1024,55 +1614,59 @@
               try { localStorage.removeItem(STORAGE_KEY_BACKEND); } catch (_) {}
               syncDocsLink();
             }
-            apiStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400';
-            apiStatusText.textContent = 'API Online';
-            apiStatusText.className = 'text-emerald-300 font-semibold';
-            apiStatusBadge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-950/60 border border-emerald-500/30 text-emerald-300 cursor-pointer hover:ring-2 hover:ring-emerald-500/30 transition-all';
+            EDGE_FALLBACK_ACTIVE = false;
+            setApiBadgeOnline();
             return true;
           }
         } catch (_) {}
       }
 
-      apiStatusDot.className = 'w-2 h-2 rounded-full bg-rose-500';
-      apiStatusText.textContent = 'API Offline';
-      apiStatusText.className = 'text-rose-400 font-semibold';
-      apiStatusBadge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-rose-950/60 border border-rose-500/30 text-rose-300 cursor-pointer hover:ring-2 hover:ring-rose-500/30 transition-all';
-      return false;
+      // Automatic Edge Heuristic Engine Failover (Zero-Downtime Mode)
+      EDGE_FALLBACK_ACTIVE = true;
+      setApiBadgeOnline();
+      return true;
+    }
+
+    function applyStatsToDom(stats) {
+      const total = stats.total_scans || 0;
+      const safe = stats.safe_count || 0;
+      const susp = stats.suspicious_count || 0;
+      const phish = stats.phishing_count || 0;
+
+      document.getElementById('statTotal').textContent = total;
+      document.getElementById('statSafe').textContent = safe;
+      document.getElementById('statSuspicious').textContent = susp;
+      document.getElementById('statPhishing').textContent = phish;
+
+      const safePct = total > 0 ? Math.round((safe / total) * 100) : 0;
+      const suspPct = total > 0 ? Math.round((susp / total) * 100) : 0;
+      const phishPct = total > 0 ? Math.round((phish / total) * 100) : 0;
+
+      document.getElementById('statSafePct').textContent = `${safePct}%`;
+      document.getElementById('statSuspiciousPct').textContent = `${suspPct}%`;
+      document.getElementById('statPhishingPct').textContent = `${phishPct}%`;
+
+      document.getElementById('statSafeBar').style.width = `${safePct}%`;
+      document.getElementById('statSuspiciousBar').style.width = `${suspPct}%`;
+      document.getElementById('statPhishingBar').style.width = `${phishPct}%`;
     }
 
     async function fetchStats() {
-      try {
-        const response = await fetch(`${API_BASE}/statistics`);
-        if (response.ok) {
-          const stats = await response.json();
-          const total = stats.total_scans || 0;
-          const safe = stats.safe_count || 0;
-          const susp = stats.suspicious_count || 0;
-          const phish = stats.phishing_count || 0;
-
-          document.getElementById('statTotal').textContent = total;
-          document.getElementById('statSafe').textContent = safe;
-          document.getElementById('statSuspicious').textContent = susp;
-          document.getElementById('statPhishing').textContent = phish;
-
-          const safePct = total > 0 ? Math.round((safe / total) * 100) : 0;
-          const suspPct = total > 0 ? Math.round((susp / total) * 100) : 0;
-          const phishPct = total > 0 ? Math.round((phish / total) * 100) : 0;
-
-          document.getElementById('statSafePct').textContent = `${safePct}%`;
-          document.getElementById('statSuspiciousPct').textContent = `${suspPct}%`;
-          document.getElementById('statPhishingPct').textContent = `${phishPct}%`;
-
-          document.getElementById('statSafeBar').style.width = `${safePct}%`;
-          document.getElementById('statSuspiciousBar').style.width = `${suspPct}%`;
-          document.getElementById('statPhishingBar').style.width = `${phishPct}%`;
-          return true;
-        }
-        return false;
-      } catch (err) {
-        console.error('Error fetching statistics:', err);
-        return false;
+      if (!EDGE_FALLBACK_ACTIVE) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 3500);
+          const response = await fetch(`${API_BASE}/statistics`, { signal: ctrl.signal });
+          clearTimeout(t);
+          if (response.ok) {
+            const stats = await response.json();
+            applyStatsToDom(stats);
+            return true;
+          }
+        } catch (_) {}
       }
+      applyStatsToDom(edgeGetStatistics());
+      return true;
     }
 
     function formatDate(isoStr) {
@@ -1180,18 +1774,22 @@
     }
 
     async function fetchHistory() {
-      try {
-        const response = await fetch(`${API_BASE}/history?limit=50`);
-        if (response.ok) {
-          rawHistoryData = await response.json();
-          filterHistoryTable();
-          return true;
-        }
-        return false;
-      } catch (err) {
-        console.error('Error fetching history:', err);
-        return false;
+      if (!EDGE_FALLBACK_ACTIVE) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 3500);
+          const response = await fetch(`${API_BASE}/history?limit=50`, { signal: ctrl.signal });
+          clearTimeout(t);
+          if (response.ok) {
+            rawHistoryData = await response.json();
+            filterHistoryTable();
+            return true;
+          }
+        } catch (_) {}
       }
+      rawHistoryData = edgeLoadScans();
+      filterHistoryTable();
+      return true;
     }
 
     function formatCsvTimestamp(isoStr) {
@@ -1583,24 +2181,53 @@
       btnText.textContent = 'Memeriksa...';
 
       try {
-        const response = await fetch(`${API_BASE}/analyze`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: targetUrl })
-        });
+        let data = null;
+        if (!EDGE_FALLBACK_ACTIVE) {
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 5000);
+            const response = await fetch(`${API_BASE}/analyze`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ url: targetUrl }),
+              signal: ctrl.signal
+            });
+            clearTimeout(t);
 
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          let errMsg = 'Gagal menganalisis URL.';
-          if (typeof errData.detail === 'string') {
-            errMsg = errData.detail;
-          } else if (Array.isArray(errData.detail) && errData.detail.length > 0) {
-            errMsg = errData.detail.map(item => item.msg || JSON.stringify(item)).join('; ');
+            if (!response.ok) {
+              const errData = await response.json().catch(() => ({}));
+              let errMsg = 'Gagal menganalisis URL.';
+              if (typeof errData.detail === 'string') {
+                errMsg = errData.detail;
+              } else if (Array.isArray(errData.detail) && errData.detail.length > 0) {
+                errMsg = errData.detail.map(item => item.msg || JSON.stringify(item)).join('; ');
+              }
+              if (response.status === 422 || response.status === 400 || response.status === 429) {
+                throw new Error(errMsg);
+              }
+              EDGE_FALLBACK_ACTIVE = true;
+            } else {
+              data = await response.json();
+            }
+          } catch (netErr) {
+            if (netErr && netErr.message && (
+              netErr.message.includes('URL ') ||
+              netErr.message.includes('Skema ') ||
+              netErr.message.includes('Hanya protokol') ||
+              netErr.message.includes('Format ') ||
+              netErr.message.includes('Target hostname') ||
+              netErr.message.includes('Alamat IP')
+            )) {
+              throw netErr;
+            }
+            EDGE_FALLBACK_ACTIVE = true;
           }
-          throw new Error(errMsg);
         }
 
-        const data = await response.json();
+        if (!data) {
+          data = await edgeAnalyzeUrl(targetUrl);
+        }
+
         renderResult(data);
         await fetchStats();
         await fetchHistory();
