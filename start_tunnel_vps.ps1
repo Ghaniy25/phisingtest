@@ -24,13 +24,24 @@ function Update-RepoTunnelUrl($newUrl) {
     }
     git add frontend/index.html frontend/docs.html frontend/vercel.json vercel.json start_tunnel_vps.ps1
     git commit -m "chore(tunnel): auto-heal Tunnel URL to $newUrl"
-    git push origin main
-    Write-Host "[WATCHDOG] Successfully pushed $newUrl to GitHub & Vercel!"
+    for ($retry = 1; $retry -le 3; $retry++) {
+        git -c http.version=HTTP/1.1 push origin main
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "[WATCHDOG] Successfully pushed $newUrl to GitHub & Vercel!"
+            break
+        }
+        Write-Host "[WATCHDOG] git push retry $retry/3..."
+        Start-Sleep -Seconds 2
+    }
 }
 
 git add frontend/index.html start_tunnel_vps.ps1
 git commit -m "feat(ha): add zero-downtime Edge Failover Engine and dual-tunnel watchdog"
-git push origin main
+for ($retry = 1; $retry -le 3; $retry++) {
+    git -c http.version=HTTP/1.1 push origin main
+    if ($LASTEXITCODE -eq 0) { break }
+    Start-Sleep -Seconds 2
+}
 
 function Ensure-BackendTarget {
     try {
@@ -70,7 +81,24 @@ function Ensure-BackendTarget {
     return @{ Url = "http://127.0.0.1:8000"; HostHeader = "127.0.0.1:8000" }
 }
 
-$useSshFallback = $false
+function Test-CloudflarePort7844 {
+    try {
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        $iar = $tcp.BeginConnect("region1.v2.argotunnel.com", 7844, $null, $null)
+        $ok = $iar.AsyncWaitHandle.WaitOne(2000, $false)
+        if ($ok -and $tcp.Connected) {
+            $tcp.Close()
+            return $true
+        }
+        $tcp.Close()
+    } catch {}
+    return $false
+}
+
+$useSshFallback = -not (Test-CloudflarePort7844)
+if ($useSshFallback) {
+    Write-Host "[WATCHDOG] Port 7844 (Cloudflare Tunnel) is blocked on current network. Using SSH Port-22 Tunnel (localhost.run) automatically."
+}
 
 while ($true) {
     if (Test-Path $logFile) { Remove-Item $logFile -Force -ErrorAction SilentlyContinue }
@@ -80,7 +108,8 @@ while ($true) {
 
     if (-not $useSshFallback) {
         Write-Host "[WATCHDOG] Starting cloudflared tunnel to $targetUrl ..."
-        $proc = Start-Process -FilePath $cfExe -ArgumentList "tunnel --url $targetUrl --http-host-header $hostHeader --no-autoupdate --logfile `"$logFile`"" -PassThru -NoNewWindow
+        $cfOutFile = "$logFile.out"
+        $proc = Start-Process -FilePath $cfExe -ArgumentList "tunnel --url $targetUrl --http-host-header $hostHeader --no-autoupdate" -RedirectStandardOutput $cfOutFile -RedirectStandardError $logFile -PassThru -NoNewWindow
 
         $currentUrl = ""
         $needsRestart = $false
