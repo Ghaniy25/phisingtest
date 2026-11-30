@@ -35,6 +35,18 @@ function Update-RepoTunnelUrl($newUrl) {
     }
 }
 
+function Wait-ForInternetUnlock {
+    while ($true) {
+        $probe = curl.exe -i -s --max-time 3 "http://neverssl.com" | Out-String
+        if ($probe -and ($probe -notmatch "internet\.ugm\.ac\.id") -and ($probe -notmatch "10\.13\.254\.233")) {
+            return
+        }
+        Write-Host "[WATCHDOG] Waiting for UGM Captive Portal login (https://internet.ugm.ac.id/en/) or active internet..."
+        Start-Sleep -Seconds 5
+    }
+}
+
+Wait-ForInternetUnlock
 git add frontend/index.html start_tunnel_vps.ps1
 git commit -m "feat(ha): add zero-downtime Edge Failover Engine and dual-tunnel watchdog"
 for ($retry = 1; $retry -le 3; $retry++) {
@@ -101,6 +113,8 @@ if ($useSshFallback) {
 }
 
 while ($true) {
+    Wait-ForInternetUnlock
+    $useSshFallback = -not (Test-CloudflarePort7844)
     if (Test-Path $logFile) { Remove-Item $logFile -Force -ErrorAction SilentlyContinue }
     $target = Ensure-BackendTarget
     $targetUrl = $target.Url
