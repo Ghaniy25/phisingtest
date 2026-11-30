@@ -8,7 +8,7 @@
   "rewrites": [
     {
       "source": "/api/v1/:path*",
-      "destination": "https://else-grounds-even-gibson.trycloudflare.com/api/v1/:path*"
+      "destination": "https://debate-without-potato-contacted.trycloudflare.com/api/v1/:path*"
     },
     {
       "source": "/docs",
