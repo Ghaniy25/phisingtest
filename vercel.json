@@ -8,7 +8,7 @@
   "rewrites": [
     {
       "source": "/api/v1/:path*",
-      "destination": "https://spec-twin-repeat-why.trycloudflare.com/api/v1/:path*"
+      "destination": "https://crawford-pro-assigned-tool.trycloudflare.com/api/v1/:path*"
     },
     {
       "source": "/docs",
